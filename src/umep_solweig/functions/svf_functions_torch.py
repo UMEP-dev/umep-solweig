@@ -13,14 +13,16 @@ def _to_tensor(x, device, dtype=None):
             "PyTorch is required for GPU functionality."
         )
 
+    if x is None:
+        return None
+
     if dtype is None:
         dtype = torch.float32
 
     if isinstance(x, torch.Tensor):
-        return x.to(device)
-    if x is None:
-        return None
-    return torch.tensor(x, dtype=dtype, device=device)
+        return x.to(device=device, dtype=dtype)
+
+    return torch.as_tensor(x, dtype=dtype, device=device)
 
 
 # from ..functions.wallalgorithms import findwalls
@@ -38,6 +40,42 @@ from ..util.SEBESOLWEIGCommonFiles import (
 # from osgeo.gdalconst import *
 # from osgeo import gdal, osr
 
+import torch
+
+
+def count_directional_patches(skyvaultalt, skyvaultazi):
+    """Count sky patches in each cardinal direction per altitude band."""
+
+    # Unique altitude bands, excluding the zenith
+    altitudes = torch.unique(skyvaultalt[:-1])
+
+    # Boolean mask for each altitude band
+    altitude_mask = skyvaultalt.unsqueeze(0) == altitudes.unsqueeze(1)
+
+    # Define azimuth masks for each direction
+    directions = {
+        "east": skyvaultazi < 180,
+        "south": (skyvaultazi >= 90) & (skyvaultazi < 270),
+        "west": (skyvaultazi >= 180) & (skyvaultazi < 360),
+        "north": (skyvaultazi >= 270) | (skyvaultazi < 90),
+    }
+
+    results = {}
+
+    for direction, mask in directions.items():
+        counts = torch.ones(
+            len(altitudes) + 1,
+            device=skyvaultalt.device,
+            dtype=torch.float32,
+        )
+
+        counts[:-1] = torch.count_nonzero(
+            altitude_mask & mask.unsqueeze(0), dim=1
+        )
+
+        results[direction] = counts
+
+    return results
 
 def annulus_weight(altitude, aziinterval, device):
     n = torch.tensor(90.0, device=device)
@@ -270,25 +308,56 @@ def svfForProcessing153(
             all_voxelId = 0
             walls = 0
 
+        # index = 0
+        # for j in range(0, skyvaultaltint.shape[0]):
+        #     for k in range(0, int(360 / skyvaultaziint[j].item())):
+        #         iazimuth[index] = k * skyvaultaziint[j] + azistart[j]
+        #         if iazimuth[index] > 360.0:
+        #             iazimuth[index] = iazimuth[index] - 360.0
+        #         index = index + 1
+
         index = 0
-        for j in range(0, skyvaultaltint.shape[0]):
-            for k in range(0, int(360 / skyvaultaziint[j].item())):
+
+        for j in range(skyvaultaltint.shape[0]):
+            for k in range(int(aziinterval[j].item())):
                 iazimuth[index] = k * skyvaultaziint[j] + azistart[j]
+
                 if iazimuth[index] > 360.0:
-                    iazimuth[index] = iazimuth[index] - 360.0
-                index = index + 1
-        aziintervalaniso = torch.ceil(aziinterval / 2.0)
+                    iazimuth[index] -= 360.0
+
+                index += 1
+
+        # aziintervalaniso = torch.ceil(aziinterval / 2.0)
+
+        counts = count_directional_patches(skyvaultalt, skyvaultazi)
+
+        aziintervalaniso_east = counts["east"]
+        aziintervalaniso_south = counts["south"]
+        aziintervalaniso_west = counts["west"]
+        aziintervalaniso_north = counts["north"]
+
         index = 0
         for i in range(0, skyvaultaltint.shape[0]):
             for j in range(0, int(aziinterval[int(i)].item())):
                 if feedback is not None and feedback.isCanceled():
                     feedback.setProgressText("Calculation cancelled")
                     break
+                # altitude = torch.tensor(
+                #     float(skyvaultaltint[int(i)].item()), device=device
+                # )
+                # azimuth = torch.tensor(
+                #     float(iazimuth[int(index)].item()), device=device
+                # )
+
                 altitude = torch.tensor(
-                    float(skyvaultaltint[int(i)].item()), device=device
+                    float(skyvaultaltint[int(i)].item()),
+                    dtype=torch.float64,
+                    device=device,
                 )
                 azimuth = torch.tensor(
-                    float(iazimuth[int(index)].item()), device=device
+                    float(iazimuth[int(index)].item()),
+                    dtype=torch.float64,
+                    device=device,
                 )
 
                 # Casting shadow
@@ -377,7 +446,7 @@ def svfForProcessing153(
                         vegshmat[:, :, index] = 1.0
                         vbshvegshmat[:, :, index] = 1.0
 
-                shmat[:, :, index] = sh
+                shmat[:, :, index] = sh          
 
                 # Wall temperature scheme, i.e. finding out which voxel is seen from each pixel, where direction is patch azimuth and altitude
                 if wallScheme:
@@ -410,16 +479,24 @@ def svfForProcessing153(
 
                     weight = annulus_weight(k, aziinterval[i], device) * sh
                     svf = svf + weight
-                    weight = (
-                        annulus_weight(k, aziintervalaniso[i], device) * sh
-                    )
-                    if (azimuth >= 0) and (azimuth < 180):
+                    #weight = (
+                    #    annulus_weight(k, aziintervalaniso[i], device) * sh
+                    #)
+                    is_zenith = i == len(aziintervalaniso_east) - 1
+                    if ((azimuth >= 0) and (azimuth < 180)) or is_zenith:
+                        weight = annulus_weight(k, aziintervalaniso_east[i], device) * sh
                         svfE = svfE + weight
-                    if (azimuth >= 90) and (azimuth < 270):
+
+                    if ((azimuth >= 90) and (azimuth < 270)) or is_zenith:
+                        weight = annulus_weight(k, aziintervalaniso_south[i], device) * sh
                         svfS = svfS + weight
-                    if (azimuth >= 180) and (azimuth < 360):
+
+                    if ((azimuth >= 180) and (azimuth < 360)) or is_zenith:
+                        weight = annulus_weight(k, aziintervalaniso_west[i], device) * sh
                         svfW = svfW + weight
-                    if (azimuth >= 270) or (azimuth < 90):
+
+                    if ((azimuth >= 270) or (azimuth < 90)) or is_zenith:
+                        weight = annulus_weight(k, aziintervalaniso_north[i], device) * sh
                         svfN = svfN + weight
 
                 if usevegdem == 1:
@@ -432,17 +509,23 @@ def svfForProcessing153(
                         weight = annulus_weight(k, aziinterval[i], device)
                         svfveg = svfveg + weight * vegsh
                         svfaveg = svfaveg + weight * vbshvegsh
-                        weight = annulus_weight(k, aziintervalaniso[i], device)
-                        if (azimuth >= 0) and (azimuth < 180):
+                        # weight = annulus_weight(k, aziintervalaniso[i], device)
+                        is_zenith = i == len(aziintervalaniso_east) - 1
+
+                        if ((azimuth >= 0) and (azimuth < 180)) or is_zenith:
+                            weight = annulus_weight(k, aziintervalaniso_east[i], device)
                             svfEveg = svfEveg + weight * vegsh
                             svfEaveg = svfEaveg + weight * vbshvegsh
-                        if (azimuth >= 90) and (azimuth < 270):
+                        if ((azimuth >= 90) and (azimuth < 270)) or is_zenith:
+                            weight = annulus_weight(k, aziintervalaniso_south[i], device)
                             svfSveg = svfSveg + weight * vegsh
                             svfSaveg = svfSaveg + weight * vbshvegsh
-                        if (azimuth >= 180) and (azimuth < 360):
+                        if ((azimuth >= 180) and (azimuth < 360)) or is_zenith:
+                            weight = annulus_weight(k, aziintervalaniso_west[i], device) 
                             svfWveg = svfWveg + weight * vegsh
                             svfWaveg = svfWaveg + weight * vbshvegsh
-                        if (azimuth >= 270) or (azimuth < 90):
+                        if ((azimuth >= 270) or (azimuth < 90)) or is_zenith:
+                            weight = annulus_weight(k, aziintervalaniso_north[i], device)
                             svfNveg = svfNveg + weight * vegsh
                             svfNaveg = svfNaveg + weight * vbshvegsh
 
@@ -452,8 +535,8 @@ def svfForProcessing153(
                         int(index * (100.0 / torch.sum(aziinterval)))
                     )
 
-        svfS = svfS + 3.0459e-004
-        svfW = svfW + 3.0459e-004
+        # svfS = svfS + 3.0459e-004
+        # svfW = svfW + 3.0459e-004
         # % Last azimuth is 90. Hence, manual add of last annuli for svfS and SVFW
         # %Forcing svf not be greater than 1 (some MATLAB crazyness)
         svf[(svf > 1.0)] = 1.0
@@ -463,12 +546,12 @@ def svfForProcessing153(
         svfN[(svfN > 1.0)] = 1.0
 
         if usevegdem == 1:
-            last = torch.zeros((rows, cols), device=device)
-            last[(vegdem2 == 0.0)] = 3.0459e-004
-            svfSveg = svfSveg + last
-            svfWveg = svfWveg + last
-            svfSaveg = svfSaveg + last
-            svfWaveg = svfWaveg + last
+            # last = torch.zeros((rows, cols), device=device)
+            # last[(vegdem2 == 0.0)] = 3.0459e-004
+            # svfSveg = svfSveg + last
+            # svfWveg = svfWveg + last
+            # svfSaveg = svfSaveg + last
+            # svfWaveg = svfWaveg + last
             # %Forcing svf not be greater than 1 (some MATLAB crazyness)
             svfveg[(svfveg > 1.0)] = 1.0
             svfEveg[(svfEveg > 1.0)] = 1.0
@@ -518,7 +601,11 @@ def svfForProcessing153(
             skyvaultaziint,
             azistart,
             iazimuth,
-            aziintervalaniso,
+            #aziintervalaniso,
+            aziintervalaniso_east,
+            aziintervalaniso_north,
+            aziintervalaniso_south,
+            aziintervalaniso_west
         )
 
         # Delete wall scheme temporary variables

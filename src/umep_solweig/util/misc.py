@@ -5,8 +5,6 @@ __author__ = "xlinfr"
 from pathlib import Path
 
 import numpy as np
-from osgeo import gdal, osr
-from osgeo.gdalconst import GDT_Float32
 from pandas import read_csv, to_datetime
 import os
 import re
@@ -22,6 +20,8 @@ try:
 
 except:
     from osgeo import gdal
+    from osgeo import gdal, osr
+    from osgeo.gdalconst import GDT_Float32    
 
     GDAL_ENV = True
 

@@ -1,9 +1,10 @@
 import numpy as np
 
-
-from osgeo.gdalconst import *
-from osgeo import gdal, ogr
-
+try:
+    from osgeo.gdalconst import *
+    from osgeo import gdal, ogr
+except:
+    pass
 
 def pointOfInterest(poilyr, poi_field, scale, gdal_dsm):
 

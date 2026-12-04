@@ -14,6 +14,34 @@ from ..util.SEBESOLWEIGCommonFiles import (
 # remove
 
 
+
+# Function to calculate weights for svf based on 153 patches
+def count_directional_patches(skyvaultalt, skyvaultazi):
+    """Count sky patches in each cardinal direction per altitude band."""
+
+    # Unique altitude bands, excluding the zenith
+    altitudes = np.unique(skyvaultalt[:-1])
+
+    # Define azimuth masks for each direction
+    directions = {
+        "east": skyvaultazi < 180,
+        "south": (skyvaultazi >= 90) & (skyvaultazi < 270),
+        "west": (skyvaultazi >= 180) & (skyvaultazi < 360),
+        "north": (skyvaultazi >= 270) | (skyvaultazi < 90),
+    }
+
+    results = {}
+
+    for direction, mask in directions.items():
+        counts = np.ones(len(altitudes) + 1)
+
+        for ix, altitude in enumerate(altitudes):
+            counts[ix] = np.count_nonzero(mask & (skyvaultalt == altitude))
+
+        results[direction] = counts
+
+    return results
+
 def annulus_weight(altitude, aziinterval):
     n = 90.0
     steprad = (360.0 / aziinterval) * (np.pi / 180.0)
@@ -197,14 +225,33 @@ def svfForProcessing153(
         all_voxelId = 0
         walls = 0
 
+#     index = 0
+#     for j in range(0, skyvaultaltint.shape[0]):
+#         for k in range(0, int(360 / skyvaultaziint[j])):
+#             iazimuth[index] = k * skyvaultaziint[j] + azistart[j]
+#             if iazimuth[index] > 360.0:
+#                 iazimuth[index] = iazimuth[index] - 360.0
+#             index = index + 1
+    # aziintervalaniso = np.ceil(aziinterval / 2.0)
+
     index = 0
-    for j in range(0, skyvaultaltint.shape[0]):
-        for k in range(0, int(360 / skyvaultaziint[j])):
+
+    for j in range(skyvaultaltint.shape[0]):
+        for k in range(int(aziinterval[j])):
             iazimuth[index] = k * skyvaultaziint[j] + azistart[j]
+
             if iazimuth[index] > 360.0:
-                iazimuth[index] = iazimuth[index] - 360.0
-            index = index + 1
-    aziintervalaniso = np.ceil(aziinterval / 2.0)
+                iazimuth[index] -= 360.0
+
+            index += 1
+
+    counts = count_directional_patches(skyvaultalt, skyvaultazi)
+
+    aziintervalaniso_east = counts["east"]
+    aziintervalaniso_south = counts["south"]
+    aziintervalaniso_west = counts["west"]
+    aziintervalaniso_north = counts["north"]
+
     index = int(0)
     for i in range(0, skyvaultaltint.shape[0]):
         for j in np.arange(0, (aziinterval[int(i)])):
@@ -317,14 +364,23 @@ def svfForProcessing153(
             ):
                 weight = annulus_weight(k, aziinterval[i]) * sh
                 svf = svf + weight
-                weight = annulus_weight(k, aziintervalaniso[i]) * sh
-                if (azimuth >= 0) and (azimuth < 180):
+                # weight = annulus_weight(k, aziintervalaniso[i]) * sh
+                is_zenith = i == len(aziintervalaniso_east) - 1
+
+                if ((azimuth >= 0) and (azimuth < 180)) or is_zenith:
+                    weight = annulus_weight(k, aziintervalaniso_east[i]) * sh
                     svfE = svfE + weight
-                if (azimuth >= 90) and (azimuth < 270):
+
+                if ((azimuth >= 90) and (azimuth < 270)) or is_zenith:
+                    weight = annulus_weight(k, aziintervalaniso_south[i]) * sh
                     svfS = svfS + weight
-                if (azimuth >= 180) and (azimuth < 360):
+
+                if ((azimuth >= 180) and (azimuth < 360)) or is_zenith:
+                    weight = annulus_weight(k, aziintervalaniso_west[i]) * sh
                     svfW = svfW + weight
-                if (azimuth >= 270) or (azimuth < 90):
+
+                if ((azimuth >= 270) or (azimuth < 90)) or is_zenith:
+                    weight = annulus_weight(k, aziintervalaniso_north[i]) * sh
                     svfN = svfN + weight
 
             if usevegdem == 1:
@@ -335,17 +391,23 @@ def svfForProcessing153(
                     weight = annulus_weight(k, aziinterval[i])
                     svfveg = svfveg + weight * vegsh
                     svfaveg = svfaveg + weight * vbshvegsh
-                    weight = annulus_weight(k, aziintervalaniso[i])
-                    if (azimuth >= 0) and (azimuth < 180):
+                    # weight = annulus_weight(k, aziintervalaniso[i])
+                    is_zenith = i == len(aziintervalaniso_east) - 1
+
+                    if ((azimuth >= 0) and (azimuth < 180)) or is_zenith:
+                        weight = annulus_weight(k, aziintervalaniso_east[i])
                         svfEveg = svfEveg + weight * vegsh
                         svfEaveg = svfEaveg + weight * vbshvegsh
-                    if (azimuth >= 90) and (azimuth < 270):
+                    if ((azimuth >= 90) and (azimuth < 270)) or is_zenith:
+                        weight = annulus_weight(k, aziintervalaniso_south[i])
                         svfSveg = svfSveg + weight * vegsh
                         svfSaveg = svfSaveg + weight * vbshvegsh
-                    if (azimuth >= 180) and (azimuth < 360):
+                    if ((azimuth >= 180) and (azimuth < 360)) or is_zenith:
+                        weight = annulus_weight(k, aziintervalaniso_west[i]) 
                         svfWveg = svfWveg + weight * vegsh
                         svfWaveg = svfWaveg + weight * vbshvegsh
-                    if (azimuth >= 270) or (azimuth < 90):
+                    if ((azimuth >= 270) or (azimuth < 90)) or is_zenith:
+                        weight = annulus_weight(k, aziintervalaniso_north[i])
                         svfNveg = svfNveg + weight * vegsh
                         svfNaveg = svfNaveg + weight * vbshvegsh
 
@@ -355,8 +417,8 @@ def svfForProcessing153(
                     int(index * (100.0 / np.sum(aziinterval)))
                 )
 
-    svfS = svfS + 3.0459e-004
-    svfW = svfW + 3.0459e-004
+    # svfS = svfS + 3.0459e-004
+    # svfW = svfW + 3.0459e-004
     # % Last azimuth is 90. Hence, manual add of last annuli for svfS and SVFW
     # %Forcing svf not be greater than 1 (some MATLAB crazyness)
     svf[(svf > 1.0)] = 1.0
@@ -366,12 +428,12 @@ def svfForProcessing153(
     svfN[(svfN > 1.0)] = 1.0
 
     if usevegdem == 1:
-        last = np.zeros((rows, cols))
-        last[(vegdem2 == 0.0)] = 3.0459e-004
-        svfSveg = svfSveg + last
-        svfWveg = svfWveg + last
-        svfSaveg = svfSaveg + last
-        svfWaveg = svfWaveg + last
+        # last = np.zeros((rows, cols))
+        # last[(vegdem2 == 0.0)] = 3.0459e-004
+        # svfSveg = svfSveg + last
+        # svfWveg = svfWveg + last
+        # svfSaveg = svfSaveg + last
+        # svfWaveg = svfWaveg + last
         # %Forcing svf not be greater than 1 (some MATLAB crazyness)
         svfveg[(svfveg > 1.0)] = 1.0
         svfEveg[(svfEveg > 1.0)] = 1.0
