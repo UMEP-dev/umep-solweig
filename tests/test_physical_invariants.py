@@ -109,27 +109,9 @@ def test_flat_ground_sees_the_whole_sky(svf_flat):
     assert np.all(svf_flat["shmat"] == 1)
 
 
-_HALF_SKY_XFAIL = pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Directional SVF on flat ground is N 0.976, E 1.000, S 0.948, W 0.924. "
-        "The half-sky weight assumes ceil(n / 2) patches of each altitude band "
-        "fall in every half-plane, which the band azimuth offsets do not give."
-    ),
-)
-
-
-@pytest.mark.parametrize(
-    "key",
-    [
-        pytest.param("svfN", marks=_HALF_SKY_XFAIL),
-        "svfE",
-        pytest.param("svfS", marks=_HALF_SKY_XFAIL),
-        pytest.param("svfW", marks=_HALF_SKY_XFAIL),
-    ],
-)
+@pytest.mark.parametrize("key", ["svfN", "svfE", "svfS", "svfW"])
 def test_flat_ground_sees_the_whole_half_sky_in_every_direction(svf_flat, key):
-    np.testing.assert_allclose(svf_flat[key], 1.0, atol=0.01)
+    np.testing.assert_allclose(svf_flat[key], 1.0, atol=1e-6)
 
 
 def test_svf_is_bounded(svf_building):

@@ -40,8 +40,6 @@ from ..util.SEBESOLWEIGCommonFiles import (
 # from osgeo.gdalconst import *
 # from osgeo import gdal, osr
 
-import torch
-
 
 def count_directional_patches(skyvaultalt, skyvaultazi):
     """Count sky patches in each cardinal direction per altitude band."""
