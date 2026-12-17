@@ -9,6 +9,16 @@ from pandas import read_csv, to_datetime
 import os
 import re
 
+# saveraster, xy2latlon and the other GDAL helpers below use these names
+# whichever backend is selected, so import them whenever GDAL is installed.
+try:
+    from osgeo import gdal, osr
+    from osgeo.gdalconst import GDT_Float32
+except ImportError:
+    gdal = None
+    osr = None
+    GDT_Float32 = None
+
 try:
     import pyproj
     import rasterio
